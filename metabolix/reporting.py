@@ -3,22 +3,13 @@
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
 from metabolix.discovery import MRSInput
 from metabolix.output_layout import bids_filename
-
-
-def _fsl_python(fsl_executable: str) -> Path:
-    directory = Path(fsl_executable).resolve().parent
-    candidates = (directory / "python3", directory / "python", directory / "python3.12")
-    interpreter = next((path for path in candidates if path.is_file() and os.access(path, os.X_OK)), None)
-    if interpreter is None:
-        raise RuntimeError(f"Could not find the FSL-MRS Python interpreter beside {fsl_executable}.")
-    return interpreter
+from metabolix.validation import _fsl_python
 
 
 def generate_report_figures(

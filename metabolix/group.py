@@ -180,6 +180,11 @@ def run_group(bids_dir: Path, output_dir: Path, config: dict[str, Any],
                         value, roi_tables[0], roi=row['roi'])
     if not participants:
         raise ValueError('No participant rows match the selection.')
+    versions = sorted({str(context['FSLMRSVersion']) for context in source_contexts.values()
+                       if context and context.get('FSLMRSVersion')})
+    if len(versions) > 1:
+        logger.warning('Participants were processed with different FSL-MRS versions (%s); results may not be comparable.',
+                       ', '.join(versions))
     missing = sorted(set(participants) - set(metadata)) if participant_path.exists() else []
     if missing:
         logger.warning('%d analysed participants have no participants.tsv match; metadata will be n/a.', len(missing))

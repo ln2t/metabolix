@@ -16,16 +16,18 @@ metabolix --version
 FSL-MRS is a separate scientific runtime and is not installed by pip or by Metabolix. The official installation guidance recommends the FSL installer or its Conda package. For a minimal Conda environment:
 
 ```bash
-conda create -n metabolix-fsl python=3.11
+conda create -n metabolix-fsl python=3.12
 conda activate metabolix-fsl
 conda install -c conda-forge \
 	-c https://fsl.fmrib.ox.ac.uk/fsldownloads/fslconda/public/ \
-	fsl_mrs
+	"fsl_mrs>=3.0.2"
 python -m pip install metabolix-bids
 fsl_mrs --version
 fsl_mrs_verify
 metabolix --check-deps
 ```
+
+Metabolix is validated with FSL-MRS 3.0.2. Older versions still run, with a warning recorded in the report. FSL-MRS 3 defines raw amplitudes differently from version 2, so process all participants of a study with the same version; the group stage warns when versions are mixed. FSL releases can bundle an older FSL-MRS (FSL 6.0.7.24 has 2.5.0), so check `fsl_mrs --version`.
 
 Micromamba can replace Conda. Do not install FSL-MRS into the base environment. FSL-MRS may also be installed through the main FSL installer. Metabolix searches executables on `PATH`; `basis.binary_dir` / `--binary-dir` can point to another executable directory. `fslpy` alone is not a substitute for FSL-MRS binaries. See [official FSL-MRS installation instructions](https://pages.fmrib.ox.ac.uk/fsl/fsl_mrs/install.html).
 
@@ -110,13 +112,19 @@ OUTPUT_DIR/
     sub-11[_ses-01][_task-...][_acq-...][_run-...]_desc-metabolix/
       sub-11[_ses-01][_task-...][_acq-...][_run-...]_desc-metabolix_report.html
       figures/       preprocessing QC, basis and per-metabolite heatmaps
-	maps/          BIDS-named raw/internal/QC NIfTI statmaps and JSON sidecars
+      maps/          NIfTI statmaps and JSON sidecars, one file per metabolite
+        original/        fit without additional water removal
+          internal-ratio/  ratio to the internal reference
+          raw-amplitude/   raw fitted amplitude
+          crlb/            relative fit uncertainty (percent)
+          snr/ linewidth/  component quality metrics
+        water-removed/   same folders, when water removal is requested
       qc/            branch voxel tables and paired comparison tables
 	processing/fsl-mrs/  native FSL-MRS products by branch/stage
       roi/ logs/ provenance/ work/
 ```
 
-The optional bracketed entities appear only when present in the input; MRS-specific `voi` and `nuc` entities are retained too. The report's first sections provide links to QC tables, downloadable raw/internal/QC maps, figures, native outputs, logs and provenance. Heatmaps emphasize the internally referenced maps when available; the detailed map directory retains all published scales and component QC maps.
+The optional bracketed entities appear only when present in the input; MRS-specific `voi` and `nuc` entities are retained too. The report's first sections provide links to QC tables, downloadable raw/internal/QC maps, figures, native outputs, logs and provenance. Heatmaps emphasize the internally referenced maps when available; the map directory, organized by branch then by metric, retains all published scales and component QC maps.
 
 See [ROI estimates and metabolite units](docs/ROI_ANALYSIS.md) for the averaging formula, overlap thresholds, small-ROI limitations, output table columns, and the meaning of `internal` maps.
 
@@ -130,7 +138,7 @@ Structured audit artifacts are in `specs/agent/`: the tool specification, finali
 
 ## Development Validation
 
-The project intentionally includes no test suite, pytest/coverage dependencies, fixtures, or testing CI, as requested. Syntax, CLI help, configuration handling, dependency diagnostics and dry-run checks are the lightweight validation surface.
+Unit tests need no FSL-MRS installation: `python -m unittest discover tests`. Syntax, CLI help, configuration handling, dependency diagnostics and dry-run checks complete the lightweight validation surface.
 
 
 ### Resuming a subset of participants

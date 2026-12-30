@@ -18,7 +18,7 @@ import yaml
 
 from metabolix import __version__
 from metabolix.discovery import MRSInput, discover_mrs, output_identity
-from metabolix.execution import dependency_report, executable_version, find_executable, run_command, save_manifest
+from metabolix.execution import dependency_report, executable_version, find_executable, run_command, save_manifest, version_warning
 from metabolix.roi import calculate_roi_overlap
 from metabolix.validation import (
     checksum,
@@ -279,18 +279,28 @@ def _load_metric_maps(
     return metric_maps
 
 
+def _load_not_converged(fit_dir: Path, spatial_shape: tuple[int, ...]) -> np.ndarray:
+    """Voxels whose optimiser did not converge (reported by FSL-MRS >= 3 only)."""
+    path = fit_dir / "qc" / "fit_failed.nii.gz"
+    if not path.is_file():
+        return np.zeros(spatial_shape, dtype=bool)
+    values = np.asanyarray(nib.load(str(path)).dataobj)
+    if values.shape != spatial_shape:
+        raise ValueError(f"Unexpected shape for {path}: {values.shape}; expected {spatial_shape}.")
+    return values > 0
+
+
 def _publish_fsl_maps(layout: OutputLayout, branch: str, fit_dir: Path, config: dict[str, Any] | None = None) -> list[dict[str, str]]:
     """Expose native FSL scalar maps as BIDS-named maps and report heatmap inputs."""
     definitions = (
-        ("concs/raw", f"metabolix-{branch}-raw", "Raw fit scaling", "a.u."),
-        ("concs/internal", f"metabolix-{branch}-internal", "Internal-reference ratio", "relative units"),
-        ("uncertainties", f"metabolix-{branch}-crlb-percent", "CRLB-derived uncertainty", "percent"),
-        ("qc", f"metabolix-{branch}-qc", "Fit QC metric", "metric-specific units"),
+        ("concs/raw", f"metabolix-{branch}-raw", "Raw fit scaling", "a.u.", "raw-amplitude"),
+        ("concs/internal", f"metabolix-{branch}-internal", "Internal-reference ratio", "relative units", "internal-ratio"),
+        ("uncertainties", f"metabolix-{branch}-crlb-percent", "CRLB-derived uncertainty", "percent", "crlb"),
+        ("qc", f"metabolix-{branch}-qc", "Fit QC metric", "metric-specific units", None),
     )
-    layout.map_dir.mkdir(parents=True, exist_ok=True)
     layout.figure_dir.mkdir(parents=True, exist_ok=True)
     results = []
-    for source_folder, description, label, units in definitions:
+    for source_folder, description, label, units, folder in definitions:
         source_dir = fit_dir / source_folder
         if not source_dir.is_dir():
             continue
@@ -319,7 +329,8 @@ def _publish_fsl_maps(layout: OutputLayout, branch: str, fit_dir: Path, config: 
                 map_units = units
             metabolite = name.replace("+", "-").replace("_", "-")
             desc = f"{map_description}-{metabolite}"
-            output = layout.map_dir / bids_filename(layout.item, desc, "statmap", ".nii.gz")
+            output = layout.metric_map_dir(branch, folder or kind) / bids_filename(layout.item, desc, "statmap", ".nii.gz")
+            output.parent.mkdir(parents=True, exist_ok=True)
             image = nib.load(str(source))
             nib.save(image, str(output))
             prefix = {"concs/raw": "raw_fit_", "concs/internal": "internal_reference_ratio_",
@@ -364,6 +375,7 @@ def _write_qc_table(
     fit_status: str,
     metric_maps: dict[str, np.ndarray],
     config: dict[str, Any],
+    not_converged: np.ndarray | None = None,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     entities = {f"entity_{key}": value for key, value in item.entities.items()}
@@ -375,6 +387,8 @@ def _write_qc_table(
         if not valid[index]:
             flags_by_voxel[index] = flags
             continue
+        if not_converged is not None and not_converged[index]:
+            flags.append("fit_not_converged")
         for prefix, threshold_key, comparator, flag in (
             ("crlb_percent_", "max_crlb_percent", lambda values, limit: values > limit, "crlb_above_operational_threshold"),
             ("snr_", "min_snr", lambda values, limit: values < limit, "snr_below_operational_threshold"),
@@ -410,7 +424,7 @@ def _write_qc_table(
         "snr_": "FSL-MRS component-specific QC SNR map.",
         "linewidth_fwhm_hz_": "FSL-MRS component-specific FWHM map in Hz.",
         "residual_l2_over_input_l2": "Euclidean norm of complex time-domain residual divided by complex input-FID norm; descriptive fit residual summary, not metabolite loss.",
-        "qc_flags": "Operational threshold flags only; estimates are retained and never automatically rejected.",
+        "qc_flags": "Operational threshold flags, and fit_not_converged when the FSL-MRS optimiser reports failure; estimates are retained and never automatically rejected.",
     }
     definitions_path = path.with_name(path.name.replace("_voxelqc.tsv", "_voxelqc_definitions.json"))
     definitions["Columns"] = {field: describe(field, config) for field in fields}
@@ -570,7 +584,7 @@ def _write_report(
         "",
         "## Quick links",
         "",
-        f"- [All voxel maps](maps/) and [voxel QC tables](qc/)",
+        f"- [All voxel maps](maps/), by branch then metric, and [voxel QC tables](qc/)",
         f"- [Figures](figures/) and [native FSL-MRS products](processing/fsl-mrs/)",
         f"- [Reproducibility/configuration records](provenance/)",
         "",
@@ -1026,6 +1040,10 @@ def _process_one(
         "warnings": list(validated.warnings),
     }
     manifest["status"] = "running"
+    outdated = version_warning(fsl_version)
+    if outdated and outdated not in manifest["warnings"]:
+        manifest["warnings"].append(outdated)
+        logger.warning(outdated)
     commands: list[dict[str, Any]] = list(manifest.get("commands", []))
     completed_stages = set(manifest.get("completed_stages", []))
 
@@ -1138,7 +1156,15 @@ def _process_one(
                 fit_reasons[validated.valid_voxels & ~fit_mask] = "outside_fit_mask"
                 metric_maps = _load_metric_maps(stage, tuple(validated.image.shape[:3]), data_path, config, logger)
                 qc_path = layout.branch_qc_table(branch)
-                _write_qc_table(qc_path, item, fit_mask, fit_reasons, branch, "fit_completed", metric_maps, config)
+                not_converged = _load_not_converged(stage, tuple(validated.image.shape[:3])) & fit_mask
+                _write_qc_table(qc_path, item, fit_mask, fit_reasons, branch, "fit_completed", metric_maps, config, not_converged)
+                if not_converged.any():
+                    warning = (
+                        f"{branch}: the fit did not converge in {int(not_converged.sum())} of {int(fit_mask.sum())} fitted voxels. "
+                        "They are flagged fit_not_converged in the voxel QC table and are NOT excluded from summaries."
+                    )
+                    manifest["warnings"].append(warning)
+                    logger.warning(warning)
             else:
                 qc_path = layout.branch_qc_table(branch)
                 if not qc_path.is_file():

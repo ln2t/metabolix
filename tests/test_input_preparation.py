@@ -7,7 +7,7 @@ from pathlib import Path
 import nibabel as nib
 import numpy as np
 
-from metabolix.config import DEFAULT_CONFIG, ConfigError, validate_config
+from metabolix.config import DEFAULT_CONFIG, ConfigError, load_config, validate_config
 from metabolix.pipeline import _load_metric_maps
 from metabolix.validation import ValidatedInput, prepare_finite_copy, sign_alternation, signal_scale
 
@@ -55,6 +55,13 @@ class SignAlternationTests(unittest.TestCase):
         config["processing"].update(sign_alternation="on", coil_reference="reference.nii.gz")
         with self.assertRaises(ConfigError):
             validate_config(config)
+
+    def test_shipped_profiles_load(self):
+        folder = Path(__file__).parents[1] / "config"
+        self.assertEqual(load_config(folder / "default.yaml", {}), DEFAULT_CONFIG)
+        profile = load_config(folder / "ge_mrsi_spec2nii_te144.yaml", {})
+        self.assertEqual((profile["processing"]["sign_alternation"], profile["fit"]["start"]), ("on", "best_of_three"))
+        self.assertEqual(load_config(folder / "ge_press_te144.yaml", {})["fit"]["start"], "grid_mean")
 
 
 class ScaleTests(unittest.TestCase):

@@ -1228,11 +1228,13 @@ def _process_one(
         if validated.coil_dimension is not None and do_coil:
             # The prepared copy shares the scale of every later stage; the source does not.
             spectral_inputs["Before coil combination"] = str(clean_input)
-            spectral_inputs["After coil combination"] = str(processed_input)
+            current = "After coil combination"
         else:
-            spectral_inputs["Input / fitting data"] = str(processed_input)
+            current = "Input / fitting data"
         if water_mode in {"on", "compare"}:
-            spectral_inputs["Before water removal"] = str(processed_input)
+            current += " (before water removal)"
+        spectral_inputs[current] = str(processed_input)
+        if water_mode in {"on", "compare"}:
             spectral_inputs["After water removal"] = str(next(path for name, path in branches.items() if name == "waterremoved"))
         figures = []
         fsl_mrsi_runtime = find_executable("fsl_mrsi", config["basis"].get("binary_dir"))

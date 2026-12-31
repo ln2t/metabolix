@@ -26,6 +26,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "internal_reference": [],
         "baseline": None,
         "algorithm": None,
+        "start": "grid_mean",
         "mask": None,
     },
     "roi": {
@@ -107,6 +108,10 @@ def validate_config(config: dict[str, Any]) -> None:
         raise ConfigError('processing.signal_scale must be "auto", "off" (quoted in YAML), or a positive number such as 1.0e-8.')
     if config["fit"]["algorithm"] not in {None, "Newton", "MH"}:
         raise ConfigError("fit.algorithm must be Newton or MH.")
+    if config["fit"]["start"] not in {"grid_mean", "own", "neighbour", "best_of_three"}:
+        raise ConfigError("fit.start must be grid_mean, own, neighbour, or best_of_three.")
+    if config["fit"]["start"] != "grid_mean" and config["fit"]["algorithm"] == "MH":
+        raise ConfigError("fit.start other than grid_mean requires the Newton algorithm.")
     if config["fit"]["baseline"] is not None and not isinstance(config["fit"]["baseline"], str):
         raise ConfigError("fit.baseline must be a string understood by FSL-MRS.")
     for key in ("ignore", "combine", "internal_reference"):

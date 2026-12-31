@@ -16,6 +16,7 @@ fit:
   internal_reference: []
   baseline: null
   algorithm: null
+  start: grid_mean
   mask: null
 roi:
   freesurfer_dir: null

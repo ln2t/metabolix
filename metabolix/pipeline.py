@@ -19,8 +19,10 @@ import yaml
 from metabolix import __version__
 from metabolix.discovery import MRSInput, discover_mrs, output_identity
 from metabolix.execution import dependency_report, executable_version, find_executable, run_command, save_manifest, version_warning
+from metabolix.multi_start_fit import RULES
 from metabolix.roi import calculate_roi_overlap
 from metabolix.validation import (
+    _fsl_python,
     checksum,
     inspect_basis,
     make_voxel_diagnostic_pdf,
@@ -194,7 +196,10 @@ def _fit_command(
     config: dict[str, Any],
 ) -> list[str]:
     fit = config["fit"]
-    argv = [executable, "--data", str(data_path), "--basis", str(basis), "--mask", str(mask), "--output", str(output)]
+    command = [executable]
+    if fit["start"] != "grid_mean":
+        command = [str(_fsl_python(executable)), "-I", str(Path(__file__).with_name("multi_start_fit.py")), fit["start"]]
+    argv = [*command, "--data", str(data_path), "--basis", str(basis), "--mask", str(mask), "--output", str(output)]
     if fit.get("ppmlim"):
         argv.extend(["--ppmlim", *map(str, fit["ppmlim"])])
     if fit.get("ignore"):
@@ -277,6 +282,10 @@ def _load_metric_maps(
             metric_maps["residual_l2_over_input_l2"] = residual_norm / input_norm
     except (OSError, ValueError) as exc:
         logger.warning("Could not derive the documented residual norm summary: %s", exc)
+    for name in ("selected_start", "fit_error_grid_mean_start", "fit_error_own_start", "fit_error_neighbour_start", "fit_error_relative"):
+        path = fit_dir / "misc" / f"{name}.nii.gz"
+        if path.is_file():
+            metric_maps[name] = np.asarray(nib.load(str(path)).dataobj, dtype=float)
     return metric_maps
 
 
@@ -1087,6 +1096,8 @@ def _process_one(
             )
         else:
             note = None
+        if config["fit"]["start"] != "grid_mean":
+            manifest["fit_start_rule"] = RULES[config["fit"]["start"]]
         if note and note not in manifest["warnings"]:
             manifest["warnings"].append(note)
             logger.warning(note)

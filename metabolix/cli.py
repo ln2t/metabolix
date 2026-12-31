@@ -176,6 +176,7 @@ def build_parser() -> argparse.ArgumentParser:
     processing.add_argument("--internal-ref", nargs="+", metavar="COMPONENT", help="Components used as the internal reference.")
     processing.add_argument("--baseline", metavar="MODEL", help="FSL-MRS baseline model.")
     processing.add_argument("--algorithm", choices=("Newton", "MH"), help="FSL-MRS fitting algorithm.")
+    processing.add_argument("--fit-start", choices=("grid_mean", "own", "neighbour", "best_of_three"), help="Starting point of each voxel fit (default: grid_mean, as fsl_mrsi).")
     processing.add_argument("--fit-mask", type=Path, metavar="PATH", help="Optional spatial fit mask matching the MRS grid.")
     processing.add_argument("--n-jobs", type=int, metavar="N", help="Bound FSL-MRS local parallel workers.")
 
@@ -222,6 +223,7 @@ def _overrides(args: argparse.Namespace) -> dict[str, Any]:
     put("fit", "internal_reference", args.internal_ref)
     put("fit", "baseline", args.baseline)
     put("fit", "algorithm", args.algorithm)
+    put("fit", "start", args.fit_start)
     put("fit", "mask", args.fit_mask, lambda value: str(value.resolve()))
     put("roi", "freesurfer_dir", args.freesurfer_dir, lambda value: str(value.resolve()))
     put("roi", "map", args.roi_map, lambda value: str(value.resolve()))

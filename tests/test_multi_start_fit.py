@@ -1,11 +1,14 @@
 import copy
+import os
+import shutil
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from metabolix import pipeline
 from metabolix.config import DEFAULT_CONFIG, ConfigError, validate_config
-from metabolix.multi_start_fit import STARTS, best_neighbour, select_start
+from metabolix.multi_start_fit import STARTS, TESTED_FSL_MRS, best_neighbour, interface_problems, select_start
 
 
 class SelectionTests(unittest.TestCase):
@@ -44,6 +47,38 @@ class CommandTests(unittest.TestCase):
         config["fit"].update(start="own", algorithm="MH")
         with self.assertRaises(ConfigError):
             validate_config(config)
+
+
+def fake_cli():
+    cli = types.ModuleType("cli")
+    exec("def runvoxel(mrs_in, args, Fitargs, echotime, repetition_time): pass\n"
+         "def _slow_fit_logs_from_results(results): pass\n"
+         "def _get_concentration_or_nan(result, scaling, metab): pass\n"
+         "def main(): return _slow_fit_logs_from_results([runvoxel])\n", vars(cli))
+    return cli
+
+
+class InterfaceTests(unittest.TestCase):
+    def problems(self, version=TESTED_FSL_MRS[0], cli=None, voxels=None, fit=lambda mrs, x0, capture_minimize_output: None):
+        return interface_problems(version, cli or fake_cli(), voxels or type("MRSI", (), {"__iter__": None}), fit)
+
+    def test_only_the_tested_version_and_interface_are_accepted(self):
+        self.assertEqual(self.problems(), [])
+        self.assertIn("not a tested version", self.problems(version="3.1.0")[0])
+        self.assertIn("x0", self.problems(fit=lambda mrs, capture_minimize_output: None)[0])
+        self.assertIn("__iter__", self.problems(voxels=type("MRSI", (), {}))[0])
+        changed, unused = fake_cli(), fake_cli()
+        changed.runvoxel = lambda voxel, options: None
+        unused.main = lambda: None
+        self.assertIn("runvoxel has parameters", self.problems(cli=changed)[0])
+        self.assertEqual(len(self.problems(cli=unused)), 2)
+
+    def test_installed_fsl_mrs(self):
+        """Fails when the installed FSL-MRS is untested or changed; set METABOLIX_FSL_MRSI to choose it."""
+        executable = os.environ.get("METABOLIX_FSL_MRSI") or shutil.which("fsl_mrsi")
+        if not executable:
+            self.skipTest("fsl_mrsi not found")
+        pipeline._check_fit_start(executable)
 
 
 if __name__ == "__main__":

@@ -10,6 +10,14 @@ import math
 import sys
 
 STARTS = ("grid_mean", "own", "neighbour")
+# This file relies on undocumented FSL-MRS functions: add a version only after running the
+# installed-interface test and comparing a real fit with it.
+TESTED_FSL_MRS = ("3.0.2",)
+INTERFACE = {
+    "runvoxel": ["mrs_in", "args", "Fitargs", "echotime", "repetition_time"],
+    "_slow_fit_logs_from_results": ["results"],
+    "_get_concentration_or_nan": ["result", "scaling", "metab"],
+}
 _NEIGHBOUR = (
     "Every voxel is then refitted once from the first-pass solution of its best-fitted neighbour: among the up to "
     "eight fitted in-plane neighbours, the one with the lowest relative fit error (mean squared residual divided by "
@@ -49,7 +57,54 @@ def best_neighbour(index, relative_errors):
     return min(usable)[1] if usable else None
 
 
+def interface_problems(version, cli, voxel_list, fit_model):
+    """List the reasons why this FSL-MRS cannot be used safely; empty when it can."""
+    import inspect
+
+    problems = []
+    if version not in TESTED_FSL_MRS:
+        problems.append(f"FSL-MRS {version} is not a tested version ({', '.join(TESTED_FSL_MRS)})")
+    for name, expected in INTERFACE.items():
+        function = getattr(cli, name, None)
+        found = list(inspect.signature(function).parameters) if callable(function) else None
+        if found != expected:
+            problems.append(f"fsl_mrsi.{name} has parameters {found}, expected {expected}")
+    main_code = getattr(getattr(cli, "main", None), "__code__", None)
+    codes, called = [main_code] if main_code else [], set()
+    while codes:
+        code = codes.pop()
+        called.update(code.co_names)
+        codes.extend(item for item in code.co_consts if inspect.iscode(item))
+    for name in ("runvoxel", "_slow_fit_logs_from_results"):
+        if name not in called:
+            problems.append(f"fsl_mrsi.main no longer uses {name}")
+    if "__iter__" not in vars(voxel_list):
+        problems.append("MRSI no longer defines __iter__")
+    missing = {"x0", "capture_minimize_output"} - set(inspect.signature(fit_model).parameters)
+    if missing:
+        problems.append(f"fit_FSLModel no longer accepts {', '.join(sorted(missing))}")
+    return problems
+
+
+def check_installed():
+    """Stop with an explanation unless the running FSL-MRS is one this file was tested with."""
+    try:
+        import fsl_mrs
+        import fsl_mrs.scripts.fsl_mrsi as cli
+        from fsl_mrs.core.mrsi import MRSI
+        from fsl_mrs.utils.fitting import fit_FSLModel
+        from fsl_mrs.utils.misc import FIDToSpec  # noqa: F401
+    except ImportError as exc:
+        problems = [f"its interface could not be imported ({exc})"]
+    else:
+        problems = interface_problems(fsl_mrs.__version__, cli, MRSI, fit_FSLModel)
+    if problems:
+        sys.exit("fit.start other than grid_mean cannot run with this FSL-MRS: " + "; ".join(problems)
+                 + ". Use fit.start: grid_mean, or install a tested version.")
+
+
 def main(strategy):
+    check_installed()
     import csv
     import json
     import os
@@ -184,4 +239,7 @@ def main(strategy):
 
 
 if __name__ == "__main__":
-    main(sys.argv.pop(1))
+    if sys.argv[1:] == ["--check"]:
+        check_installed()
+    else:
+        main(sys.argv.pop(1))

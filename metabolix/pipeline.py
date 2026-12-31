@@ -8,6 +8,7 @@ import html
 import json
 import logging
 import shutil
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -185,6 +186,14 @@ def _validate_stage_output(
         raise ValueError(f"Preprocessing changed spatial affine: {output_path}")
     if not np.allclose(output.image.header.get_zooms()[:4], reference.header.get_zooms()[:4], rtol=1e-6, atol=1e-8):
         raise ValueError(f"Preprocessing changed spatial or spectral sampling: {output_path}")
+
+
+def _check_fit_start(executable: str) -> None:
+    """Refuse an untested FSL-MRS before any processing, not after coil combination."""
+    argv = [str(_fsl_python(executable)), "-I", str(Path(__file__).with_name("multi_start_fit.py")), "--check"]
+    completed = subprocess.run(argv, text=True, capture_output=True, check=False)
+    if completed.returncode != 0:
+        raise ValueError(completed.stderr.strip().splitlines()[-1] if completed.stderr.strip() else "The FSL-MRS interface check failed.")
 
 
 def _fit_command(
@@ -939,6 +948,8 @@ def _process_one(
             raise ValueError(f"Could not find FreeSurfer aseg.mgz for {subject} under {fs_root}.")
     basis_metadata = None
     fsl_mrsi = find_executable("fsl_mrsi", config["basis"].get("binary_dir"))
+    if fsl_mrsi and config["fit"]["start"] != "grid_mean":
+        _check_fit_start(fsl_mrsi)
     if basis is not None and fsl_mrsi:
         basis_metadata = inspect_basis(
             basis,

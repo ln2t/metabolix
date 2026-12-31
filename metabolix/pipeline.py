@@ -1069,7 +1069,23 @@ def _process_one(
         work = layout.work_dir
         work.mkdir(parents=True, exist_ok=True)
         clean_input = work / bids_filename(item, "metabolix-validInput", "mrs", ".nii.gz")
-        prepare_finite_copy(validated, clean_input)
+        manifest["input_preparation"] = prepare_finite_copy(validated, clean_input, config["processing"]["sign_alternation"])
+        alternation = manifest["input_preparation"]["sign_alternation"]
+        if alternation["corrected_axes"]:
+            logger.info("Removed the voxel-to-voxel sign alternation along %s", ", ".join(alternation["corrected_axes"]))
+            uncertain = sorted(set(alternation["corrected_axes"]) - set(alternation["suspected_axes"]))
+            note = f"Sign alternation was removed along {', '.join(uncertain)} as requested, but the data do not clearly show one there." if uncertain else None
+        elif alternation["suspected_axes"] and not coil_reference_path:
+            note = (
+                f"Neighbouring voxels have opposite signs along {', '.join(alternation['suspected_axes'])}, as left by a conversion whose spatial FFT "
+                "was not centred. The grid mean that starts the fits may cancel. Nothing was changed; see processing.sign_alternation."
+            )
+        else:
+            note = None
+        if note and note not in manifest["warnings"]:
+            manifest["warnings"].append(note)
+            logger.warning(note)
+        save_manifest(manifest_path, manifest)
         mask = work / bids_filename(item, "metabolix-fitMask", "mask", ".nii.gz")
         fit_mask = validated.valid_voxels.copy()
         if config["fit"].get("mask"):

@@ -136,10 +136,54 @@ def validate_mrs(item: MRSInput, logger: logging.Logger) -> ValidatedInput:
     return ValidatedInput(image, metadata, data, valid, reasons, coil_dimension, warnings)
 
 
-def prepare_finite_copy(validated: ValidatedInput, destination: Path) -> None:
+# Neighbouring voxels correlate positively in centred data; -1 is a perfect alternation.
+ALTERNATION_THRESHOLD = 0.25
+
+
+def neighbour_correlation(data: np.ndarray, axis: int) -> float:
+    """Normalised real correlation between FIDs of adjacent voxels along one spatial axis."""
+    peak = float(np.abs(data).max())
+    if data.shape[axis] < 2 or peak == 0:
+        return 0.0
+    moved = np.moveaxis(data, axis, 0).astype(np.complex128) / peak
+    first, second = moved[:-1], moved[1:]
+    norm = np.sqrt(np.sum(np.abs(first) ** 2) * np.sum(np.abs(second) ** 2))
+    return float(np.sum(second * first.conj()).real / norm) if norm else 0.0
+
+
+def sign_alternation(data: np.ndarray, mode: str) -> tuple[np.ndarray, dict[str, Any]]:
+    """Report, and on request undo, the (-1)**index sign left by an uncentred spatial FFT.
+
+    fftshift(fft(x)) without a preceding ifftshift multiplies voxel n by exactly (-1)**n along
+    an axis of even length. The grid mean, from which FSL-MRS starts every fit, then cancels.
+    Only signs change: magnitudes and spectral shapes are untouched. An odd axis gets a phase
+    ramp instead, which this correction cannot undo, so it is refused.
+    """
+    axes = {name: axis for axis, name in enumerate("ijk") if data.shape[axis] > 1}
+    correlations = {name: neighbour_correlation(data, axis) for name, axis in axes.items()}
+    record = {"mode": mode, "corrected_axes": [], "neighbour_correlation_before": correlations,
+              "suspected_axes": [name for name, value in correlations.items() if value < -ALTERNATION_THRESHOLD]}
+    if mode != "on":
+        return data, record
+    odd = [name for name, axis in axes.items() if data.shape[axis] % 2]
+    if odd:
+        raise ValueError(f"processing.sign_alternation cannot be on: axis {', '.join(odd)} has an odd number of voxels. Only even axes are supported.")
+    centred = [name for name, value in correlations.items() if value > ALTERNATION_THRESHOLD]
+    if centred:
+        raise ValueError(f"processing.sign_alternation is on, but neighbouring voxels already agree in sign along {', '.join(centred)}; the correction would create the artefact it removes.")
+    for name, axis in axes.items():
+        shape = [1] * data.ndim
+        shape[axis] = -1
+        data = data * (1 - 2 * (np.arange(data.shape[axis]) % 2)).reshape(shape).astype(data.real.dtype)
+        record["corrected_axes"].append(name)
+    return data, record
+
+
+def prepare_finite_copy(validated: ValidatedInput, destination: Path, alternation: str = "off") -> dict[str, Any]:
     """Write a derived copy with invalid spatial FIDs zeroed for stable external processing."""
     data = np.array(validated.data, copy=True)
     data[~validated.valid_voxels, ...] = 0
+    data, record = sign_alternation(data, alternation)
     header = validated.image.header.copy()
     header.extensions.clear()
     metadata_json = json.dumps(validated.metadata, separators=(",", ":"), allow_nan=False).encode("utf-8")
@@ -149,6 +193,7 @@ def prepare_finite_copy(validated: ValidatedInput, destination: Path) -> None:
     clean.header.set_sform(*validated.image.get_sform(coded=True))
     destination.parent.mkdir(parents=True, exist_ok=True)
     nib.save(clean, str(destination))
+    return {"sign_alternation": record}
 
 
 def write_validity_mask(valid: np.ndarray, affine: np.ndarray, path: Path) -> None:

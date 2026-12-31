@@ -179,11 +179,30 @@ def sign_alternation(data: np.ndarray, mode: str) -> tuple[np.ndarray, dict[str,
     return data, record
 
 
-def prepare_finite_copy(validated: ValidatedInput, destination: Path, alternation: str = "off") -> dict[str, Any]:
+def signal_scale(data: np.ndarray, setting: str | float) -> float:
+    """One factor for the whole input, keeping raw amplitudes below the FSL-MRS map cutoff.
+
+    FSL-MRS writes any map value above 1e10 as zero, and raw amplitudes are proportional to the
+    input, so large vendor units silently lose the strongest voxels. "auto" uses the power of
+    two that brings the peak into [1, 2): floating-point data are then scaled without rounding.
+    """
+    if setting == "off":
+        return 1.0
+    if setting != "auto":
+        return float(setting)
+    peak = float(np.abs(data).max())
+    return float(2.0 ** -np.floor(np.log2(peak))) if np.isfinite(peak) and peak > 0 else 1.0
+
+
+def prepare_finite_copy(
+    validated: ValidatedInput, destination: Path, alternation: str = "off", scale_setting: str | float = "auto"
+) -> dict[str, Any]:
     """Write a derived copy with invalid spatial FIDs zeroed for stable external processing."""
     data = np.array(validated.data, copy=True)
     data[~validated.valid_voxels, ...] = 0
     data, record = sign_alternation(data, alternation)
+    scale = signal_scale(data, scale_setting)
+    data = (data * scale).astype(data.dtype)
     header = validated.image.header.copy()
     header.extensions.clear()
     metadata_json = json.dumps(validated.metadata, separators=(",", ":"), allow_nan=False).encode("utf-8")
@@ -193,7 +212,7 @@ def prepare_finite_copy(validated: ValidatedInput, destination: Path, alternatio
     clean.header.set_sform(*validated.image.get_sform(coded=True))
     destination.parent.mkdir(parents=True, exist_ok=True)
     nib.save(clean, str(destination))
-    return {"sign_alternation": record}
+    return {"sign_alternation": record, "signal_scale_factor": scale}
 
 
 def write_validity_mask(valid: np.ndarray, affine: np.ndarray, path: Path) -> None:

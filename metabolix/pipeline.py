@@ -222,6 +222,7 @@ def _load_metric_maps(
     data_path: Path,
     config: dict[str, Any],
     logger: logging.Logger,
+    signal_scale: float = 1.0,
 ) -> dict[str, np.ndarray]:
     metric_maps: dict[str, np.ndarray] = {}
     map_groups = (
@@ -252,7 +253,7 @@ def _load_metric_maps(
                 logger.warning("Ignoring map with unexpected spatial shape: %s (%s)", path, values.shape)
                 continue
             key = f"{prefix}{name}"
-            metric_maps[key] = np.asarray(values, dtype=float)
+            metric_maps[key] = np.asarray(values, dtype=float) / (signal_scale if folder == "concs/raw" else 1.0)
 
     reference = config["fit"].get("internal_reference") or ["Cr", "PCr"]
     reference_maps = [metric_maps.get(f"raw_fit_{name}") for name in reference]
@@ -290,7 +291,7 @@ def _load_not_converged(fit_dir: Path, spatial_shape: tuple[int, ...]) -> np.nda
     return values > 0
 
 
-def _publish_fsl_maps(layout: OutputLayout, branch: str, fit_dir: Path, config: dict[str, Any] | None = None) -> list[dict[str, str]]:
+def _publish_fsl_maps(layout: OutputLayout, branch: str, fit_dir: Path, config: dict[str, Any] | None = None, signal_scale: float = 1.0) -> list[dict[str, str]]:
     """Expose native FSL scalar maps as BIDS-named maps and report heatmap inputs."""
     definitions = (
         ("concs/raw", f"metabolix-{branch}-raw", "Raw fit scaling", "a.u.", "raw-amplitude"),
@@ -332,6 +333,8 @@ def _publish_fsl_maps(layout: OutputLayout, branch: str, fit_dir: Path, config: 
             output = layout.metric_map_dir(branch, folder or kind) / bids_filename(layout.item, desc, "statmap", ".nii.gz")
             output.parent.mkdir(parents=True, exist_ok=True)
             image = nib.load(str(source))
+            if source_folder == "concs/raw" and signal_scale != 1.0:
+                image = nib.Nifti1Image(np.asarray(image.dataobj, dtype=np.float64) / signal_scale, image.affine)
             nib.save(image, str(output))
             prefix = {"concs/raw": "raw_fit_", "concs/internal": "internal_reference_ratio_",
                       "uncertainties": "crlb_percent_"}.get(source_folder,
@@ -1069,7 +1072,9 @@ def _process_one(
         work = layout.work_dir
         work.mkdir(parents=True, exist_ok=True)
         clean_input = work / bids_filename(item, "metabolix-validInput", "mrs", ".nii.gz")
-        manifest["input_preparation"] = prepare_finite_copy(validated, clean_input, config["processing"]["sign_alternation"])
+        manifest["input_preparation"] = prepare_finite_copy(validated, clean_input, config["processing"]["sign_alternation"], config["processing"]["signal_scale"])
+        scale = manifest["input_preparation"]["signal_scale_factor"]
+        logger.info("Input signal multiplied by %g before processing; published raw amplitudes are divided by it", scale)
         alternation = manifest["input_preparation"]["sign_alternation"]
         if alternation["corrected_axes"]:
             logger.info("Removed the voxel-to-voxel sign alternation along %s", ", ".join(alternation["corrected_axes"]))
@@ -1170,7 +1175,7 @@ def _process_one(
                 require_success(stage_name, command_record)
                 fit_reasons = validated.invalid_reasons.copy()
                 fit_reasons[validated.valid_voxels & ~fit_mask] = "outside_fit_mask"
-                metric_maps = _load_metric_maps(stage, tuple(validated.image.shape[:3]), data_path, config, logger)
+                metric_maps = _load_metric_maps(stage, tuple(validated.image.shape[:3]), data_path, config, logger, scale)
                 qc_path = layout.branch_qc_table(branch)
                 not_converged = _load_not_converged(stage, tuple(validated.image.shape[:3])) & fit_mask
                 _write_qc_table(qc_path, item, fit_mask, fit_reasons, branch, "fit_completed", metric_maps, config, not_converged)
@@ -1186,7 +1191,7 @@ def _process_one(
                 if not qc_path.is_file():
                     raise ValueError(f"Manifest marks {stage_name} complete but its BIDS-named voxel QC table is missing.")
             branch_qc_paths[branch] = qc_path
-            map_outputs.extend(_publish_fsl_maps(layout, branch, stage, config))
+            map_outputs.extend(_publish_fsl_maps(layout, branch, stage, config, scale))
             fsl_mrsi_runtime = find_executable("fsl_mrsi", config["basis"].get("binary_dir"))
             diagnostic_pdf = layout.figure_dir / bids_filename(item, f"metabolix-{branch}-voxelDiagnostics", "report", ".pdf")
             diagnostic_paths[branch] = diagnostic_pdf
@@ -1221,7 +1226,8 @@ def _process_one(
 
         spectral_inputs = {}
         if validated.coil_dimension is not None and do_coil:
-            spectral_inputs["Before coil combination"] = str(item.path)
+            # The prepared copy shares the scale of every later stage; the source does not.
+            spectral_inputs["Before coil combination"] = str(clean_input)
             spectral_inputs["After coil combination"] = str(processed_input)
         else:
             spectral_inputs["Input / fitting data"] = str(processed_input)

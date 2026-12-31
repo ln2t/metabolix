@@ -167,6 +167,7 @@ def build_parser() -> argparse.ArgumentParser:
     processing.add_argument("--coil-combine", choices=("auto", "on", "off"), help="Coil-combination behavior (default: infer from NIfTI-MRS tags).")
     processing.add_argument("--coil-reference", type=Path, metavar="PATH", help="Optional validated MRSI coil reference.")
     processing.add_argument("--sign-alternation", choices=("on", "off"), help="Remove the voxel-to-voxel sign alternation left by an uncentred spatial FFT (default: off).")
+    processing.add_argument("--signal-scale", type=_signal_scale, metavar="auto|off|FACTOR", help="Factor applied to the input to stay below the FSL-MRS map cutoff (default: auto).")
     processing.add_argument("--water-removal", choices=("off", "on", "compare"), help="Residual-water handling mode.")
     processing.add_argument("--water-ppm", nargs=2, type=float, metavar=("LOW", "HIGH"), help="Water-removal interval in ppm.")
     processing.add_argument("--ppmlim", nargs=2, type=float, metavar=("LOW", "HIGH"), help="Fitting interval in ppm.")
@@ -194,6 +195,10 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _signal_scale(value: str) -> str | float:
+    return value if value in {"auto", "off"} else float(value)
+
+
 def _overrides(args: argparse.Namespace) -> dict[str, Any]:
     sections: dict[str, dict[str, Any]] = {}
 
@@ -207,6 +212,7 @@ def _overrides(args: argparse.Namespace) -> dict[str, Any]:
     put("basis", "binary_dir", args.binary_dir, lambda value: str(value.resolve()))
     put("processing", "water_removal", args.water_removal)
     put("processing", "sign_alternation", args.sign_alternation)
+    put("processing", "signal_scale", args.signal_scale)
     put("processing", "coil_reference", args.coil_reference, lambda value: str(value.resolve()))
     put("processing", "water_ppm", args.water_ppm)
     put("processing", "coil_combine", args.coil_combine)

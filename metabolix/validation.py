@@ -236,8 +236,9 @@ print(json.dumps({
     if completed.returncode:
         raise ValueError(f"FSL-MRS could not read/format basis {path}: {completed.stderr.strip() or completed.stdout.strip()}")
     try:
-        return json.loads(completed.stdout)
-    except json.JSONDecodeError as exc:
+        # FSL-MRS may print notices first, e.g. when it renames duplicate components.
+        return json.loads(completed.stdout.strip().splitlines()[-1])
+    except (IndexError, json.JSONDecodeError) as exc:
         raise ValueError(f"FSL-MRS basis inspection returned invalid metadata for {path}.") from exc
 
 

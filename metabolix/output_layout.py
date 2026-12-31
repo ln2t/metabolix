@@ -79,6 +79,11 @@ class OutputLayout:
     def map_dir(self) -> Path:
         return self.bundle_dir / "maps"
 
+    def metric_map_dir(self, branch: str, metric: str) -> Path:
+        """Folder holding one metric for one branch, with one map per metabolite."""
+        name = "original" if branch == "original" else "water-removed"
+        return self.map_dir / name / metric
+
     @property
     def figure_dir(self) -> Path:
         return self.bundle_dir / "figures"

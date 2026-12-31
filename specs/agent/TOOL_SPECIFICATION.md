@@ -77,7 +77,7 @@ OUTPUT_DIR/
   sub-XX/[ses-YY/]/mrs/<entity-stem>_desc-metabolix/
     sub-XX[_ses-YY][_task-...][_acq-...][_ce-...][_rec-...][_dir-...][_run-...][_echo-...][_part-...][_voi-...][_nuc-...][_space-...]_desc-metabolix_report.html/.md
     figures/<BIDS-named preprocessing, basis, map heatmaps, voxel diagnostics>
-    maps/<BIDS-named *_statmap.nii.gz and JSON sidecars>
+    maps/<branch>/<metric>/<BIDS-named *_statmap.nii.gz and JSON sidecars>
     qc/<BIDS-named branch voxelqc tables and comparisons>
     roi/<BIDS-named overlap tables/maps and weighted summaries>
     logs/<BIDS-named application and subprocess logs>

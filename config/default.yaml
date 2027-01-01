@@ -1,6 +1,8 @@
 processing:
   coil_combine: auto
   coil_reference: null
+  sign_alternation: "off"
+  signal_scale: auto
   water_removal: "off"
   water_ppm: [4.5, 4.9]
 basis:
@@ -14,6 +16,7 @@ fit:
   internal_reference: []
   baseline: null
   algorithm: null
+  start: grid_mean
   mask: null
 roi:
   freesurfer_dir: null

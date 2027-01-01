@@ -12,6 +12,7 @@
 - FSL-MRS's averaged-FID HTML report is not a voxel-wise fit summary. Native per-voxel products should be inspected in the appropriate viewer.
 - Newton `*_sd` maps are CRLB-derived percentage uncertainty estimates, can be capped, and are not absolute SD or necessarily propagated uncertainty for ratios. Zero reference values make ratios undefined. Outside-mask zeros are not measured absence.
 - FSL-MRS 3 reports voxels whose optimiser did not converge. They carry the `fit_not_converged` flag in the voxel table and a warning in the report, but are not excluded from summaries.
+- A sign alternation between voxels is reported but never corrected by default. The lowest fit error does not guarantee a correct fit: noisy voxels can fail from every start, and a low CRLB can accompany a wrong minimum. See [input preparation and starting points](INPUT_AND_STARTS.md).
 - Raw amplitudes from FSL-MRS 2 and 3 are not comparable. Do not mix versions within a study.
 - Anatomical overlap is nominal geometry calculated from existing image-world affines. Matching headers do not prove registration. No FSL FLIRT transform is treated as a generic world transform. Finite MRSI point-spread response is not modeled.
 - Successful processing does not establish validated metabolite measurements. Report spectral quality, fit uncertainty, nominal ROI overlap and quantification units separately.

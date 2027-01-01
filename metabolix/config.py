@@ -13,6 +13,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "processing": {
         "coil_combine": "auto",
         "coil_reference": None,
+        "sign_alternation": "off",
+        "signal_scale": "auto",
         "water_removal": "off",
         "water_ppm": [4.5, 4.9],
     },
@@ -24,6 +26,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "internal_reference": [],
         "baseline": None,
         "algorithm": None,
+        "start": "grid_mean",
         "mask": None,
     },
     "roi": {
@@ -96,8 +99,19 @@ def validate_config(config: dict[str, Any]) -> None:
         raise ConfigError("roi.minimum_overlap_percent must be between 0 and 100.")
     if config["processing"]["coil_combine"] not in {"auto", "on", "off"}:
         raise ConfigError("processing.coil_combine must be auto, on, or off.")
+    if config["processing"]["sign_alternation"] not in {"on", "off"}:
+        raise ConfigError('processing.sign_alternation must be "on" or "off" (quoted in YAML).')
+    if config["processing"]["sign_alternation"] == "on" and config["processing"]["coil_reference"]:
+        raise ConfigError("processing.sign_alternation cannot be on with a coil_reference: the reference would keep the alternation.")
+    scale = config["processing"]["signal_scale"]
+    if scale not in ("auto", "off") and (isinstance(scale, bool) or not isinstance(scale, (int, float)) or not 0 < scale < float("inf")):
+        raise ConfigError('processing.signal_scale must be "auto", "off" (quoted in YAML), or a positive number such as 1.0e-8.')
     if config["fit"]["algorithm"] not in {None, "Newton", "MH"}:
         raise ConfigError("fit.algorithm must be Newton or MH.")
+    if config["fit"]["start"] not in {"grid_mean", "own", "neighbour", "best_of_three"}:
+        raise ConfigError("fit.start must be grid_mean, own, neighbour, or best_of_three.")
+    if config["fit"]["start"] != "grid_mean" and config["fit"]["algorithm"] == "MH":
+        raise ConfigError("fit.start other than grid_mean requires the Newton algorithm.")
     if config["fit"]["baseline"] is not None and not isinstance(config["fit"]["baseline"], str):
         raise ConfigError("fit.baseline must be a string understood by FSL-MRS.")
     for key in ("ignore", "combine", "internal_reference"):

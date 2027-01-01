@@ -80,9 +80,9 @@ Precedence is built-in defaults < YAML configuration < explicitly provided CLI o
 
 Configuration sections:
 
-- `processing`: `coil_combine` (`auto|on|off`), optional validated `coil_reference`, `water_removal` (`off|on|compare`), and `water_ppm`.
+- `processing`: `coil_combine` (`auto|on|off`), optional validated `coil_reference`, `sign_alternation` (`off|on`), `signal_scale` (`auto|off|factor`), `water_removal` (`off|on|compare`), and `water_ppm`.
 - `basis`: explicit `path`, optional `mapping` entries with `match` metadata/entity values and `path`, and optional `binary_dir`.
-- `fit`: `ppmlim`, `ignore`, repeated component `combine` groups, `internal_reference`, FSL-MRS `baseline`, `algorithm` (`Newton|MH`), and explicit `mask`.
+- `fit`: `ppmlim`, `ignore`, repeated component `combine` groups, `internal_reference`, FSL-MRS `baseline`, `algorithm` (`Newton|MH`), `start` (`grid_mean|own|neighbour|best_of_three`), and explicit `mask`.
 - `roi`: `freesurfer_dir` or label `map`, integer `labels`, `sampling_step_mm` (maximum 0.5), and optional reporting-only `minimum_overlap_percent`.
 - `execution`: bounded `n_jobs` (1-256), `resume`, and `overwrite`.
 - `qc`: optional `max_crlb_percent`, `min_snr`, and `max_linewidth_hz` operational flags; unset by default and never used to reject estimates.
@@ -96,6 +96,16 @@ Neutral defaults process all valid spatial voxels; detect coil dimensions from t
 If you do not already have a suitable basis, consider submitting a basis-generation job through [MRSCloud](https://mricloud.org/) (project information and source: [MRSCloud](https://github.com/shui5/MRSCloud)). Enter the acquisition's actual scanner/vendor, sequence and localization, field strength, echo time, and metabolite selection. Where offered, request an LCModel `.BASIS` export, which FSL-MRS can read. Then point `basis.path` or `--basis` to the downloaded file. MRSCloud availability, supported sequences, and job options depend on the service; its generated basis is a candidate, not proof of equivalence to the scanner sequence. Check component names, sequence assumptions, field strength, TE, frequency, and sampling before fitting. Readable/resampled output alone does not validate the model.
 
 The report metabolite list controls which metabolite maps are summarized in report tables only. Full per-voxel maps and QC values remain available.
+
+### Input preparation and starting points
+
+See [docs/INPUT_AND_STARTS.md](docs/INPUT_AND_STARTS.md) before changing these options. In YAML, quote `"on"` and `"off"`.
+
+- `processing.sign_alternation` (default `off`): undo the voxel-to-voxel sign change left by a converter whose spatial FFT was not centred. When off, a suspected alternation is only reported as a warning.
+- `processing.signal_scale` (default `auto`): one factor per input, so that raw amplitudes stay below the value (1e10) above which FSL-MRS writes zero. Published raw amplitudes are returned to input units.
+- `fit.start` (default `grid_mean`, plain `fsl_mrsi`): starting point of each voxel fit. The other choices require FSL-MRS 3.0.2 and Newton.
+
+`config/ge_mrsi_spec2nii_te144.yaml` is an example that uses all three.
 
 ## Inputs and Outputs
 
@@ -164,10 +174,15 @@ These definitions describe estimates and QC, not acceptance criteria. Blank/n/a 
 | Label | Units | Meaning |
 |---|---|---|
 | `crlb_percent` — CRLB / relative fit uncertainty | percent | CRLB means Cramér–Rao lower bound: a model-based lower bound on estimator variance under statistical assumptions. For Newton fitting, FSL-MRS reports 100 × sqrt(CRLB variance) / fitted estimate, i.e. relative SD, not variance. 20 means estimated SD about 20% of the fitted value; it is not a concentration, percent of reference, or 95% confidence interval. For MH (Metropolis–Hastings) fitting, the same legacy crlb_percent label holds posterior-sample SD divided by the posterior mean × 100, not a CRLB. The inspected FSL-MRS implementation caps percentages above 999 and maps undefined NaN percentages to 999. 999 is a capped/undefined result, not a precise uncertainty. Near-zero estimates can have very large relative uncertainty. Low uncertainty does not exclude artifacts, incorrect basis/sequence assumptions, bias or partial-volume mixing. There is no universal acceptance threshold; uncertainty of an internal ratio or ROI mean is not automatically propagated. |
-| `raw_fit` — Raw fitted amplitude | arbitrary units | FSL-MRS fitted amplitude before internal-reference scaling. Not a molar concentration; scaling can differ between spectra. |
+| `raw_fit` — Raw fitted amplitude | arbitrary units | FSL-MRS fitted amplitude before internal-reference scaling. Not a molar concentration; scaling can differ between spectra. Not comparable between FSL-MRS 2 and 3, which define this scale differently. Published values are in input units; native FSL-MRS files also carry signal_scale_factor (see provenance). |
 | `internal_reference_ratio` — Internal-reference ratio | dimensionless | Metabolite estimate divided by the sum of configured reference metabolites within the same voxel (default Cr+PCr). 1.5 means 150% of reference, not 150% of the total spectrum. A zero/nonfinite reference is invalid. Native/published FSL maps may encode invalid or unfitted values as zero; inspect voxel-table validity. |
 | `snr` — Signal-to-noise ratio (SNR) | dimensionless | FSL-MRS component-specific spectral QC SNR, using its noise estimation and matched-filter conventions. Not the residual-water/metabolite peak ratio; values depend on implementation and component and are not a universal quality score. |
 | `linewidth_fwhm_hz` — Full width at half maximum (FWHM) | Hz | FSL-MRS component spectral width at half maximum. Broader peaks can impair separation, but linewidth alone does not establish fit quality. Distinct from added nuisance broadening. |
+| `selected_start` — Selected starting point | code | Starting point whose fit is kept (see fit.start): 0 grid-mean fit, 1 the voxel itself, 2 its best-fitted in-plane neighbour. |
+| `fit_error_relative` — Relative fit error | dimensionless | Mean squared residual divided by the mean squared fitted metabolite signal, baseline excluded, in the fit window. Lower is better; noisy voxels are high. |
+| `fit_error_neighbour_start` — Fit error, neighbour start | arbitrary units | Mean squared residual in the fit window when starting from the best-fitted in-plane neighbour. Comparable between starts of one voxel only. |
+| `fit_error_grid_mean_start` — Fit error, grid-mean start | arbitrary units | Mean squared residual in the fit window when starting from the grid-mean fit. Comparable between starts of one voxel only. |
+| `fit_error_own_start` — Fit error, own start | arbitrary units | Mean squared residual in the fit window when starting from the voxel itself. Comparable between starts of one voxel only. |
 | `residual_l2_over_input_l2` — Relative residual norm | dimensionless | Euclidean norm of the complex time-domain residual divided by the complex input FID norm. Descriptive fit discrepancy; not a percentage of metabolite loss, a concentration uncertainty or a standalone quality criterion. |
 | `overlap_pct` — Nominal ROI overlap | percent | 100 × ROI volume inside an MRS voxel / entire nominal MRS voxel volume. Fine anatomical sampling does not upsample MRS signal or model its spatial response. Existing image alignment is assumed. |
 | `overlap_mm3` — Nominal ROI volume within voxel | mm^3 | Estimated intersection volume of the ROI with the nominal MRS voxel. |

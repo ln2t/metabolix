@@ -1,0 +1,52 @@
+# Illustrative GE PRESS TE 144 ms MRSI profile for grids converted by spec2nii.
+# Adds to ge_press_te144.yaml: sign_alternation, best_of_three starts, water-removal comparison,
+# and the 50 % ROI overlap. Requires FSL-MRS 3.0.2. Keep sign_alternation only if the report of a
+# run with "off" warns about opposite signs; it is refused on odd grids.
+processing:
+  coil_combine: auto
+  coil_reference: null
+  sign_alternation: "on"
+  signal_scale: auto
+  water_removal: compare
+  water_ppm: [4.5, 4.9]
+basis:
+  path: /data/basis/LCModel_GE_UnEdited_PRESS_144_.BASIS
+  mapping: []
+  binary_dir: null
+fit:
+  ppmlim: [1.8, 4.0]
+  ignore: [H2O, CrCH2, Ala, Lac]
+  combine:
+    - [NAA, NAAG]
+    - [Cr, PCr]
+    - [GPC, PCh]
+    - [Glu, Gln]
+  internal_reference: [Cr, PCr]
+  baseline: "polynomial, 2"
+  algorithm: Newton
+  start: best_of_three
+  mask: null
+roi:
+  freesurfer_dir: /data/derivatives/freesurfer_7.3.2
+  map: null
+  labels:
+    left_thalamus: 10
+    right_thalamus: 49
+  sampling_step_mm: 0.5
+  minimum_overlap_percent: 50
+execution:
+  n_jobs: 4
+  resume: false
+  overwrite: false
+qc:
+  max_crlb_percent: null
+  min_snr: null
+  max_linewidth_hz: null
+report:
+  enabled: true
+  metabolites: [NAA+NAAG, Cr+PCr, GPC+PCh, Glu+Gln]
+selection:
+  participant_label: []
+  session: []
+  acquisition: []
+  run: []
